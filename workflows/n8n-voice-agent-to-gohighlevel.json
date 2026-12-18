@@ -1,0 +1,123 @@
+{
+  "name": "AI Voice Agent to GoHighLevel (demo template)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-agent-post-call",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0249a0da-c35a-4f92-a18f-24d82f33fdd9",
+      "name": "Post-Call Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalise a post-call payload from Retell AI, Vapi, or a form.\n// Fictional demo logic. No real keys or personal data in this template.\nconst body = $input.first().json.body ?? $input.first().json;\nconst data = { ...body, ...(body.extracted_data ?? {}) };\nconst pick = (...keys) => {\n  for (const k of keys) {\n    if (data[k] !== undefined && String(data[k]).trim() !== '') return String(data[k]).trim();\n  }\n  return '';\n};\nconst phone = pick('phone', 'phone_number', 'from_number', 'caller_number')\n  .replace(/[^+\\d]/g, '');\nconst urgencyRaw = pick('urgency', 'priority').toLowerCase();\nconst urgency = ['high', 'urgent', 'emergency', 'today', 'asap'].includes(urgencyRaw)\n  ? 'high'\n  : ['medium', 'this week', 'soon'].includes(urgencyRaw) ? 'medium' : 'low';\n\nconst lead = {\n  caller_name: pick('caller_name', 'name', 'full_name'),\n  phone,\n  email: pick('email', 'email_address').toLowerCase(),\n  service_requested: pick('service_requested', 'service', 'reason'),\n  urgency,\n  preferred_time: pick('preferred_time', 'appointment_time'),\n  budget_range: pick('budget_range', 'budget'),\n  call_summary: pick('call_summary', 'summary', 'notes'),\n  call_id: pick('call_id', 'callId', 'id'),\n};\n\nlet score = 0;\nif (lead.caller_name) score += 10;\nif (lead.service_requested) score += 25;\nif (lead.preferred_time) score += 20;\nif (lead.urgency === 'high') score += 20;\nelse if (lead.urgency === 'medium') score += 10;\nif (lead.budget_range) score += 15;\nif (lead.email) score += 10;\nlead.lead_score = score;\nlead.lead_tier = score >= 70 ? 'hot' : score >= 40 ? 'warm' : 'cold';\n\nconst [firstName, ...rest] = lead.caller_name.split(' ');\nreturn [{ json: { ...lead, firstName: firstName ?? '', lastName: rest.join(' ') } }];\n"
+      },
+      "id": "bc0d5998-033d-4f56-bd89-f1a6980ad486",
+      "name": "Normalise and Score Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://services.leadconnectorhq.com/contacts/upsert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_GHL_API_KEY"
+            },
+            {
+              "name": "Version",
+              "value": "2021-07-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"locationId\": \"YOUR_GHL_LOCATION_ID\",\n  \"firstName\": \"{{ $json.firstName }}\",\n  \"lastName\": \"{{ $json.lastName }}\",\n  \"phone\": \"{{ $json.phone }}\",\n  \"email\": \"{{ $json.email }}\",\n  \"source\": \"AI voice agent\",\n  \"tags\": [\"ai-voice-agent\", \"lead-{{ $json.lead_tier }}\"]\n}",
+        "options": {}
+      },
+      "id": "e33bd5dc-fc71-4339-b6be-b2763c505b7e",
+      "name": "GoHighLevel Contact Upsert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"message\": \"Lead received and sent to GoHighLevel\" } }}",
+        "options": {}
+      },
+      "id": "8f5ca429-3f9f-42af-9881-29fe3b6092d6",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        900,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Post-Call Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalise and Score Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise and Score Lead": {
+      "main": [
+        [
+          {
+            "node": "GoHighLevel Contact Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GoHighLevel Contact Upsert": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
